@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -169,17 +170,35 @@ public sealed class ServerHost
                 string ip = (tcp.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.MapToIPv4().ToString() ?? "?";
                 // AuthGuard: IP po špatných heslech na chvíli blokuje a omezuje souběžná nepřihlášená spojení.
                 // EndPending uvolní ClientSession po dokončení přihlášení (i při chybě/odpojení).
-                if (!AuthGuard.AllowConnect(ip))
+                switch (AuthGuard.AllowConnect(ip, out int blockedSeconds))
                 {
-                    try { tcp.Dispose(); } catch { }
-                    if ((DateTime.UtcNow - lastRejectLog).TotalSeconds > 10)
-                    {
-                        lastRejectLog = DateTime.UtcNow;
-                        Log.Warn($"Spojení z {ip} zamítnuto AuthGuard (špatná hesla / moc nepřihlášených spojení).");
-                    }
-                    continue;
+                    case ConnectVerdict.Reject:
+                        try { tcp.Dispose(); } catch { }
+                        if ((DateTime.UtcNow - lastRejectLog).TotalSeconds > 10)
+                        {
+                            lastRejectLog = DateTime.UtcNow;
+                            Log.Warn($"Spojení z {ip} zamítnuto – příliš mnoho nepřihlášených spojení.");
+                        }
+                        continue;
+                    case ConnectVerdict.Blocked:
+                        // klient dostane srozumitelnou zprávu místo nic neříkající síťové chyby
+                        _ = Task.Run(() => RejectBlockedAsync(tcp, ip, blockedSeconds));
+                        continue;
                 }
-                var session = new ClientSession(tcp, Certificate!, Config, this);
+
+                ClientSession session;
+                try
+                {
+                    session = new ClientSession(tcp, Certificate!, Config, this);
+                }
+                catch
+                {
+                    // relace nevznikla → její Cleanup se nezavolá; slot „čeká na přihlášení“ uvolnit tady,
+                    // jinak by po pár takových chybách byla IP zamčená až do restartu
+                    AuthGuard.EndPending(ip);
+                    try { tcp.Dispose(); } catch { }
+                    throw;
+                }
                 Register(session);
                 _ = Task.Run(session.RunAsync);
             }
@@ -191,6 +210,31 @@ public sealed class ServerHost
                 Log.Warn("Přijetí spojení selhalo: " + ex.Message);
                 await Task.Delay(500, CancellationToken.None);
             }
+        }
+    }
+
+    /// <summary>Blokovaná IP: dokončí TLS a pošle jen AuthResult s dobou blokace (bez výzvy k heslu).</summary>
+    private async Task RejectBlockedAsync(TcpClient tcp, string ip, int seconds)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var ssl = new SslStream(tcp.GetStream(), false);
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = Certificate!,
+                ClientCertificateRequired = false,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+            }, timeout.Token);
+            var conn = new FramedConnection(ssl);
+            await conn.SendJsonAsync(MsgType.AuthResult, new AuthResult(false, AuthGuard.BlockedMessage(seconds)), timeout.Token);
+            Log.Warn($"Spojení z {ip} odmítnuto – IP je po špatných heslech blokována ještě {seconds} s.");
+        }
+        catch { /* klient odešel nebo nedůvěřuje certifikátu – nic dalšího */ }
+        finally
+        {
+            AuthGuard.EndPending(ip);
+            try { tcp.Dispose(); } catch { }
         }
     }
 

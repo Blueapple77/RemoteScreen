@@ -80,17 +80,30 @@ public sealed class RemoteClient : IDisposable
         _conn = new FramedConnection(_ssl);
 
         var msg = await _conn.ReceiveAsync(ct) ?? throw new IOException("Server ukončil spojení.");
+        if (msg.Type == MsgType.AuthResult)
+        {
+            // server odmítl ještě před výzvou (např. dočasná blokace po špatných heslech) – ukázat proč
+            var rejected = msg.Json<AuthResult>();
+            throw new AuthenticationException(rejected.Message);
+        }
         if (msg.Type != MsgType.AuthChallenge) throw new InvalidDataException("Neočekávaná odpověď serveru.");
         var ch = msg.Json<AuthChallenge>();
         if (ch.Version != ProtocolInfo.Version)
             throw new InvalidDataException($"Nekompatibilní verze serveru ({ch.Version}, klient {ProtocolInfo.Version}).");
 
+        // Počet iterací určuje server. Málo iterací = podvržený server chce důkaz z hesla, který by
+        // pak lámal offline; extrémně mnoho = zahlcení klienta. V obou případech nic z hesla neposíláme.
+        if (ch.Iterations < AuthCrypto.DefaultIterations)
+            throw new AuthenticationException(
+                $"Server požaduje podezřele slabé zabezpečení hesla ({ch.Iterations:N0} iterací, potřeba alespoň " +
+                $"{AuthCrypto.DefaultIterations:N0}). Spojení bylo ukončeno – může jít o podvržený počítač.");
+        if (ch.Iterations > AuthCrypto.MaxIterations)
+            throw new AuthenticationException(
+                $"Server požaduje nesmyslně vysoký počet iterací ({ch.Iterations:N0}). Spojení bylo ukončeno.");
+
         var proof = await Task.Run(() =>
         {
-            // iterace ODMÍTNEME nižší, než je náš default – server by je mohl úmyslně snížit
-            // (útočník by pak chytl proof a lámal heslo offline prakticky zadarmo)
-            int iterations = Math.Max(ch.Iterations, AuthCrypto.DefaultIterations);
-            var key = AuthCrypto.DeriveKey(password, Convert.FromBase64String(ch.Salt), iterations);
+            var key = AuthCrypto.DeriveKey(password, Convert.FromBase64String(ch.Salt), ch.Iterations);
             return AuthCrypto.Proof(key, Convert.FromBase64String(ch.Nonce));
         }, ct);
         await _conn.SendJsonAsync(MsgType.AuthResponse, new AuthResponse(Convert.ToBase64String(proof), Environment.MachineName), ct);
