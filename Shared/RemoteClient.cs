@@ -65,7 +65,9 @@ public sealed class RemoteClient : IDisposable
             },
         }, ct);
 
-        Fingerprint = AuthCrypto.Fingerprint(rawCert!);
+        if (rawCert == null)
+            throw new AuthenticationException("Server nedodal certifikát.");
+        Fingerprint = AuthCrypto.Fingerprint(rawCert);
         RemoteAddress = (_tcp.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.MapToIPv4().ToString() ?? host;
         string? known = knownFingerprint(host);
         if (!string.Equals(known, Fingerprint, StringComparison.OrdinalIgnoreCase))
@@ -85,7 +87,10 @@ public sealed class RemoteClient : IDisposable
 
         var proof = await Task.Run(() =>
         {
-            var key = AuthCrypto.DeriveKey(password, Convert.FromBase64String(ch.Salt), ch.Iterations);
+            // iterace ODMÍTNEME nižší, než je náš default – server by je mohl úmyslně snížit
+            // (útočník by pak chytl proof a lámal heslo offline prakticky zadarmo)
+            int iterations = Math.Max(ch.Iterations, AuthCrypto.DefaultIterations);
+            var key = AuthCrypto.DeriveKey(password, Convert.FromBase64String(ch.Salt), iterations);
             return AuthCrypto.Proof(key, Convert.FromBase64String(ch.Nonce));
         }, ct);
         await _conn.SendJsonAsync(MsgType.AuthResponse, new AuthResponse(Convert.ToBase64String(proof), Environment.MachineName), ct);
@@ -143,6 +148,7 @@ public sealed class RemoteClient : IDisposable
     {
         if (Interlocked.Exchange(ref _disconnected, 1) == 1) return;
         try { _cts.Cancel(); } catch { }
+        try { _ssl?.Dispose(); } catch { }
         try { _tcp?.Dispose(); } catch { }
         Disconnected?.Invoke(reason);
     }

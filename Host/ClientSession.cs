@@ -28,8 +28,15 @@ internal sealed class ClientSession
 
     private FramedConnection _conn = null!;
     private ScreenStreamer? _streamer;
+    private int _pendingHeld = 1; // AuthGuard.AllowConnect zaregistroval spojení před přihlášením
     private string _cwd;
     private long _dragChangeAtMouseDown = -1;
+
+    /// <summary>Uvolní registraci „čeká na přihlášení“ v AuthGuard – právě jednou za relaci.</summary>
+    private void ReleasePending()
+    {
+        if (Interlocked.Exchange(ref _pendingHeld, 0) == 1) AuthGuard.EndPending(Address);
+    }
 
     // automatické sdílení schránky
     private CancellationTokenSource? _clipWatch;
@@ -112,6 +119,7 @@ internal sealed class ClientSession
 
             Log.Ok($"{_remote}: přihlášen");
             Authenticated = true;
+            ReleasePending();
             _host.NotifyChanged();
 
             while (!_cts.IsCancellationRequested)
@@ -153,7 +161,11 @@ internal sealed class ClientSession
             new AuthChallenge(ProtocolInfo.Version, _cfg.Salt, Convert.ToBase64String(nonce), _cfg.Iterations, _cfg.Name), ct);
 
         var msg = await _conn.ReceiveAsync(ct);
-        if (msg is null || msg.Value.Type != MsgType.AuthResponse) return false;
+        if (msg is null || msg.Value.Type != MsgType.AuthResponse)
+        {
+            AuthGuard.RecordFailure(Address);
+            return false;
+        }
         var resp = msg.Value.Json<AuthResponse>();
 
         var expected = AuthCrypto.Proof(Convert.FromBase64String(_cfg.Key), nonce);
@@ -163,12 +175,15 @@ internal sealed class ClientSession
 
         if (!CryptographicOperations.FixedTimeEquals(expected, got))
         {
-            Log.Warn($"{_remote}: špatné heslo ({resp.ClientName})");
+            AuthGuard.RecordFailure(Address);
+            Log.Warn($"{_remote}: špatné heslo ({resp.ClientName})" +
+                     (AuthGuard.BlockedSeconds(Address) is int s ? $", IP blokována na {s} s" : ""));
             await Task.Delay(1500, ct); // zpomalení zkoušení hesel
             await _conn.SendJsonAsync(MsgType.AuthResult, new AuthResult(false, "Špatné heslo"), ct);
             return false;
         }
 
+        AuthGuard.RecordSuccess(Address);
         await _conn.SendJsonAsync(MsgType.AuthResult, new AuthResult(true, "OK",
             _cfg.Name, _platform.OsVersion, Home, _platform.GetDisplays(), ServerHost.MacAddresses(), _platform.Name), ct);
         // rozsvítit displej, pokud spal (po probuzení přes síť zůstává vypnutý)
@@ -603,7 +618,10 @@ internal sealed class ClientSession
     {
         if (req.Root == null) return UniquePath(path);
         string root = ExpandPath(req.Root);
-        if (!path.StartsWith(root, StringComparison.Ordinal)) return UniquePath(path);
+        // kořen musí sedět na hranici složky – samotné StartsWith by smíchalo „/a/foo“ s „/a/football“
+        if (!path.StartsWith(root, StringComparison.Ordinal) ||
+            (path.Length > root.Length && path[root.Length] is not ('/' or '\\')))
+            return UniquePath(path);
         var key = (req.Batch, root);
         if (!_uploadRoots.TryGetValue(key, out var mapped))
         {
@@ -715,6 +733,7 @@ internal sealed class ClientSession
 
     private void Cleanup()
     {
+        ReleasePending();
         try { _cts.Cancel(); } catch { }
         _streamer?.Stop();
         try { _input.ReleaseAll(); } catch { }

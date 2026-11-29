@@ -160,11 +160,25 @@ public sealed class ServerHost
 
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
     {
+        DateTime lastRejectLog = default;
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 var tcp = await listener.AcceptTcpClientAsync(ct);
+                string ip = (tcp.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.MapToIPv4().ToString() ?? "?";
+                // AuthGuard: IP po špatných heslech na chvíli blokuje a omezuje souběžná nepřihlášená spojení.
+                // EndPending uvolní ClientSession po dokončení přihlášení (i při chybě/odpojení).
+                if (!AuthGuard.AllowConnect(ip))
+                {
+                    try { tcp.Dispose(); } catch { }
+                    if ((DateTime.UtcNow - lastRejectLog).TotalSeconds > 10)
+                    {
+                        lastRejectLog = DateTime.UtcNow;
+                        Log.Warn($"Spojení z {ip} zamítnuto AuthGuard (špatná hesla / moc nepřihlášených spojení).");
+                    }
+                    continue;
+                }
                 var session = new ClientSession(tcp, Certificate!, Config, this);
                 Register(session);
                 _ = Task.Run(session.RunAsync);
@@ -186,7 +200,9 @@ public sealed class ServerHost
         {
             var udp = new UdpClient(new IPEndPoint(IPAddress.Any, ProtocolInfo.DiscoveryPort));
             lock (_gate) _udp = udp;
-            var reply = JsonSerializer.SerializeToUtf8Bytes(new DiscoveryReply(Config.Name, Config.Port, Fingerprint, MacAddresses(), Platform.Name), ProtocolInfo.Json);
+            // MAC adresy záměrně NEZDE – odpověď na UDP je neautentizovaná a kdokoli na síti si
+            // o ni může říct; přihlášený klient je dostane v AuthResult (Wake-on-LAN je potřebuje jen od důvěryhodného serveru)
+            var reply = JsonSerializer.SerializeToUtf8Bytes(new DiscoveryReply(Config.Name, Config.Port, Fingerprint, null, Platform.Name), ProtocolInfo.Json);
             while (!ct.IsCancellationRequested)
             {
                 var r = await udp.ReceiveAsync(ct);
