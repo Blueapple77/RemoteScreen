@@ -14,6 +14,16 @@ if exist "%ProgramW6432%\dotnet\dotnet.exe" (
 
 call :hassdk && exit /b 0
 
+rem Je jen 32bitove SDK? I to umi sestavit 64bitovou aplikaci (win-x64 / osx-arm64) - pouzit ho.
+if exist "%ProgramFiles(x86)%\dotnet\dotnet.exe" (
+    set "PATH=%ProgramFiles(x86)%\dotnet;%PATH%"
+    call :hassdk && (
+        echo Pouzivam 32bitove .NET SDK z "%ProgramFiles(x86)%\dotnet".
+        echo Doporuceni: doinstalujte 64bitove - winget install Microsoft.DotNet.SDK.9 --architecture x64
+        exit /b 0
+    )
+)
+
 echo.
 echo Pro sestaveni je potreba .NET SDK 9 (zdarma). Na tomto pocitaci ho dotnet nevidi
 echo - samotny .NET Runtime ke kompilaci nestaci.
