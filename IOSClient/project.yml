@@ -1,0 +1,42 @@
+name: RemoteScreen-iOS
+options:
+  bundleIdPrefix: com.blueapple
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  RSCore:
+    path: RSCore
+
+targets:
+  RemoteScreen:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: RSCore
+        product: RSCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: RemoteScreen
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        CFBundleIdentifier: com.blueapple.remotescreen.ios
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: RemoteScreen hledá a připojuje se k tvým počítačům v místní síti.
+        ITSAppUsesNonExemptEncryption: false
+        UIRequiresFullScreen: false
