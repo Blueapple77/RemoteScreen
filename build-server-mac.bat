@@ -7,8 +7,11 @@ cd /d "%~dp0"
 if exist publish\mac-build rmdir /s /q publish\mac-build
 if exist publish\RemoteScreen-Mac rmdir /s /q publish\RemoteScreen-Mac
 
+call tools\check-dotnet.cmd || (pause & exit /b 1)
 dotnet publish Server\RemoteScreen.Server.csproj -c Release -r %RID% --self-contained true -p:PublishSingleFile=true -p:DebugType=none -o publish\mac-build
-if errorlevel 1 (pause & exit /b 1)
+rem dotnet pri chybe nekdy vraci zaporny kod, ktery "if errorlevel 1" nezachyti
+if not "%errorlevel%"=="0" (pause & exit /b 1)
+if not exist publish\mac-build\RemoteScreen (pause & exit /b 1)
 
 set APP=publish\RemoteScreen-Mac\RemoteScreen.app\Contents
 mkdir "%APP%\MacOS"
