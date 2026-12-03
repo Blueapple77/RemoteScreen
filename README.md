@@ -42,7 +42,7 @@ K PC se připojíte z jiného PC nebo z Macu s RemoteScreen. V seznamu nalezený
 
 ## 1. Sestavení (na Windows)
 
-Potřebujete .NET SDK 9.
+Potřebujete .NET SDK 9 – samotný .NET Runtime nestačí. Pokud SDK chybí, sestavovací skripty (`build-*.bat`) to zjistí a nabídnou instalaci přes winget (nebo stáhněte *SDK* pro Windows x64 z https://dotnet.microsoft.com/download/dotnet/9.0).
 
 ```bat
 build-client.bat        :: → publish\client\RemoteScreen.exe
