@@ -3,23 +3,41 @@ rem Overi, ze je nainstalovane .NET SDK 9 nebo novejsi (potreba pro sestaveni).
 rem Pokud chybi, nabidne instalaci pres winget. Vraci 0 = SDK je k dispozici, 1 = neni.
 rem Volani:  call tools\check-dotnet.cmd || goto fail
 
-rem dotnet muze byt nainstalovany, ale jeste neni v PATH (napr. hned po instalaci)
-where dotnet >nul 2>nul || if exist "%ProgramFiles%\dotnet\dotnet.exe" set "PATH=%ProgramFiles%\dotnet;%PATH%"
+rem Vzdy dat prednost 64bitovemu dotnet v "Program Files". Pokud je v PATH driv 32bitovy
+rem (Program Files (x86)) nebo jiny dotnet, hleda SDK jen u sebe a hlasi "No .NET SDKs were found",
+rem i kdyz je SDK nainstalovane.
+if exist "%ProgramW6432%\dotnet\dotnet.exe" (
+    set "PATH=%ProgramW6432%\dotnet;%PATH%"
+) else if exist "%ProgramFiles%\dotnet\dotnet.exe" (
+    set "PATH=%ProgramFiles%\dotnet;%PATH%"
+)
 
 call :hassdk && exit /b 0
 
 echo.
-echo Pro sestaveni je potreba .NET SDK 9 (zdarma). Na tomto pocitaci neni
+echo Pro sestaveni je potreba .NET SDK 9 (zdarma). Na tomto pocitaci ho dotnet nevidi
 echo - samotny .NET Runtime ke kompilaci nestaci.
-choice /m "Nainstalovat .NET SDK 9 ted pres winget"
+choice /m "Nainstalovat (nebo opravit) .NET SDK 9 ted pres winget"
 if errorlevel 2 goto manual
-winget install --id Microsoft.DotNet.SDK.9 -e --accept-source-agreements --accept-package-agreements
-if exist "%ProgramFiles%\dotnet\dotnet.exe" set "PATH=%ProgramFiles%\dotnet;%PATH%"
+winget install --id Microsoft.DotNet.SDK.9 -e --architecture x64 --accept-source-agreements --accept-package-agreements
+if exist "%ProgramW6432%\dotnet\dotnet.exe" set "PATH=%ProgramW6432%\dotnet;%PATH%"
 call :hassdk && exit /b 0
 
 :manual
 echo.
-echo .NET SDK 9 nebyl nalezen. Stahnete ho z https://dotnet.microsoft.com/download/dotnet/9.0
+echo .NET SDK 9 nebyl nalezen. Co dotnet na tomto pocitaci vidi:
+echo ------------------------------------------------------------
+echo where dotnet:
+where dotnet 2>nul || echo   (dotnet neni v PATH)
+echo.
+echo dotnet --list-sdks:
+dotnet --list-sdks 2>&1
+if exist "%ProgramFiles(x86)%\dotnet\dotnet.exe" (
+    echo.
+    echo POZOR: je nainstalovany i 32bitovy dotnet v "%ProgramFiles(x86)%\dotnet".
+)
+echo ------------------------------------------------------------
+echo Stahnete SDK z https://dotnet.microsoft.com/download/dotnet/9.0
 echo (sloupec SDK, Windows x64), nainstalujte a spustte skript znovu.
 exit /b 1
 
