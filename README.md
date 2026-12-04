@@ -118,6 +118,17 @@ Na Macu musí být zapnuto *Nastavení systému → Energie → **Probudit při 
 
 Dokud je někdo připojený, Mac sám neusne. Po připojení se mu rozsvítí displej.
 
+## Ovládání z iPhonu (iOS klient)
+
+V `IOSClient/` je nativní klient pro iPhone/iPad (SwiftUI), který ovládá Mac přes stejný protokol jako ostatní klienti (TLS, heslo, delta dlaždice – verze protokolu 4):
+
+- **Přihlášení:** automaticky nalezené počítače v síti (UDP 47801), uložené dlaždice, nebo ruční adresa „ip“ či „ip:port“. Heslo se ukládá do Keychainu a po síti nikdy neputuje (PBKDF2 + HMAC).
+- **Ověření certifikátu:** při prvním připojení se zobrazí otisk certifikátu serveru (otisk najdeš v menu ikony RemoteScreen na Macu) – teprve po jeho potvrzení se pošle přihlášení. Při změně otisku (aktualizace serveru) klient spojení odmítne a v seznamu uložených počítačů umožní otisk obnovit.
+- **Ovládání:** přímý dotek (klepnutí = kliknutí) nebo trackpad režim; long-press = tažení s levým tlačítkem, dva prsty = kolečko, pinch = zoom. Lišta nahoře zobrazuje název počítače, fps a odezvu; panel dole klávesnici, režim dotyku, nastavení obrazu (kvalita, fps, šířka, monitor), schránku a systémové akce (hlasitost, hudba, lock, Mission Control…).
+- **Schránka** se sdílí automaticky oběma směry (stejná upozornění jako u ostatních klientů).
+
+Sestavení pro vlastní iPhone: `cd IOSClient && xcodegen generate`, otevřít `RemoteScreen-iOS.xcodeproj`, v projektu vybrat svůj podpisový tým a spustit na zařízení. Knihovna protokolu `RSCore` (`IOSClient/RSCore/`) má i testovací CLI `rscli` (`--selftest`, `--discover`, `--no-delta`) pro vývojáře.
+
 ## 4. Řešení problémů
 
 | Problém | Řešení |

@@ -1,0 +1,13 @@
+# Generated Xcode projekt (vytvoř přes `xcodegen generate`)
+RemoteScreen-iOS.xcodeproj/
+
+# Build artefakty
+dd/
+.build/
+.build-cli/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# SwiftPM
+RSCore/.build/
