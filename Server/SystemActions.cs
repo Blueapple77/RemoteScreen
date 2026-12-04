@@ -53,9 +53,11 @@ internal static class SystemActions
                     // Arg: 1. řádek = cesta k aplikaci, další řádky = soubory
                     var lines = arg.Split('\n', StringSplitOptions.RemoveEmptyEntries);
                     if (lines.Length < 2) return new ActionResult(req.Name, false, "Chybí aplikace nebo soubory");
+                    if (lines.Any(IsFlagLike)) return new ActionResult(req.Name, false, "Neplatný argument");
                     return await Run(req.Name, "/usr/bin/open", new[] { "-a", lines[0] }.Concat(lines.Skip(1)).ToArray());
                 }
                 case "open_app":
+                    if (IsFlagLike(arg)) return new ActionResult(req.Name, false, "Neplatný název aplikace");
                     return await Run(req.Name, "/usr/bin/open", "-a", arg);
                 case "quit_app":
                     return await Osa(req.Name,
@@ -64,6 +66,7 @@ internal static class SystemActions
                         "if r then\n  tell application a to quit\n  return \"Ukončeno: \" & a\n" +
                         "else\n  return \"Aplikace neběží: \" & a\nend if");
                 case "open":
+                    if (IsFlagLike(arg)) return new ActionResult(req.Name, false, "Neplatná cesta");
                     return await Run(req.Name, "/usr/bin/open", arg);
                 case "list_apps":
                 {
@@ -106,7 +109,12 @@ internal static class SystemActions
         return r with { Output = r.Ok ? app : r.Output };
     }
 
-    public static string Esc(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    /// <summary>Escapování do AppleScript řetězce: backslash, uvozovky a nové řádky – nové řádky jinak
+    /// uzavřou string a na dalším řádku se dá spustit libovolný skript.</summary>
+    public static string Esc(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", "\\n");
+
+    /// <summary>Argument, který by /usr/bin/open interpretoval jako přepínač (začíná na „-“).</summary>
+    private static bool IsFlagLike(string s) => s.Length > 0 && s[0] == '-';
 
     private static async Task<ActionResult> Osa(string name, string script)
     {

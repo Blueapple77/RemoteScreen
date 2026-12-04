@@ -169,12 +169,12 @@ internal sealed class TrayApp : ApplicationContext
         {
             var p1 = Dialogs.Prompt(null, "RemoteScreen – heslo",
                 firstTime
-                    ? "Zvolte heslo, kterým se k tomuto PC budou připojovat jiné počítače (alespoň 6 znaků):"
-                    : "Nové heslo pro připojení k tomuto PC (alespoň 6 znaků):", "", password: true);
+                    ? "Zvolte heslo, kterým se k tomuto PC budou připojovat jiné počítače (alespoň 12 znaků):"
+                    : "Nové heslo pro připojení k tomuto PC (alespoň 12 znaků):", "", password: true);
             if (p1 == null) return null;
-            if (p1.Length < 6)
+            if (p1.Length < 12)
             {
-                MessageBox.Show("Heslo je příliš krátké – musí mít alespoň 6 znaků.", "RemoteScreen", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Heslo je příliš krátké – musí mít alespoň 12 znaků.", "RemoteScreen", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 continue;
             }
             var p2 = Dialogs.Prompt(null, "RemoteScreen – heslo", "Zadejte heslo ještě jednou pro kontrolu:", "", password: true);

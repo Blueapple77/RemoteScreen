@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -160,12 +161,44 @@ public sealed class ServerHost
 
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
     {
+        DateTime lastRejectLog = default;
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 var tcp = await listener.AcceptTcpClientAsync(ct);
-                var session = new ClientSession(tcp, Certificate!, Config, this);
+                string ip = (tcp.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.MapToIPv4().ToString() ?? "?";
+                // AuthGuard: IP po špatných heslech na chvíli blokuje a omezuje souběžná nepřihlášená spojení.
+                // EndPending uvolní ClientSession po dokončení přihlášení (i při chybě/odpojení).
+                switch (AuthGuard.AllowConnect(ip, out int blockedSeconds))
+                {
+                    case ConnectVerdict.Reject:
+                        try { tcp.Dispose(); } catch { }
+                        if ((DateTime.UtcNow - lastRejectLog).TotalSeconds > 10)
+                        {
+                            lastRejectLog = DateTime.UtcNow;
+                            Log.Warn($"Spojení z {ip} zamítnuto – příliš mnoho nepřihlášených spojení.");
+                        }
+                        continue;
+                    case ConnectVerdict.Blocked:
+                        // klient dostane srozumitelnou zprávu místo nic neříkající síťové chyby
+                        _ = Task.Run(() => RejectBlockedAsync(tcp, ip, blockedSeconds));
+                        continue;
+                }
+
+                ClientSession session;
+                try
+                {
+                    session = new ClientSession(tcp, Certificate!, Config, this);
+                }
+                catch
+                {
+                    // relace nevznikla → její Cleanup se nezavolá; slot „čeká na přihlášení“ uvolnit tady,
+                    // jinak by po pár takových chybách byla IP zamčená až do restartu
+                    AuthGuard.EndPending(ip);
+                    try { tcp.Dispose(); } catch { }
+                    throw;
+                }
                 Register(session);
                 _ = Task.Run(session.RunAsync);
             }
@@ -180,13 +213,40 @@ public sealed class ServerHost
         }
     }
 
+    /// <summary>Blokovaná IP: dokončí TLS a pošle jen AuthResult s dobou blokace (bez výzvy k heslu).</summary>
+    private async Task RejectBlockedAsync(TcpClient tcp, string ip, int seconds)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var ssl = new SslStream(tcp.GetStream(), false);
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = Certificate!,
+                ClientCertificateRequired = false,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+            }, timeout.Token);
+            var conn = new FramedConnection(ssl);
+            await conn.SendJsonAsync(MsgType.AuthResult, new AuthResult(false, AuthGuard.BlockedMessage(seconds)), timeout.Token);
+            Log.Warn($"Spojení z {ip} odmítnuto – IP je po špatných heslech blokována ještě {seconds} s.");
+        }
+        catch { /* klient odešel nebo nedůvěřuje certifikátu – nic dalšího */ }
+        finally
+        {
+            AuthGuard.EndPending(ip);
+            try { tcp.Dispose(); } catch { }
+        }
+    }
+
     private async Task DiscoveryLoopAsync(CancellationToken ct)
     {
         try
         {
             var udp = new UdpClient(new IPEndPoint(IPAddress.Any, ProtocolInfo.DiscoveryPort));
             lock (_gate) _udp = udp;
-            var reply = JsonSerializer.SerializeToUtf8Bytes(new DiscoveryReply(Config.Name, Config.Port, Fingerprint, MacAddresses(), Platform.Name), ProtocolInfo.Json);
+            // MAC adresy záměrně NEZDE – odpověď na UDP je neautentizovaná a kdokoli na síti si
+            // o ni může říct; přihlášený klient je dostane v AuthResult (Wake-on-LAN je potřebuje jen od důvěryhodného serveru)
+            var reply = JsonSerializer.SerializeToUtf8Bytes(new DiscoveryReply(Config.Name, Config.Port, Fingerprint, null, Platform.Name), ProtocolInfo.Json);
             while (!ct.IsCancellationRequested)
             {
                 var r = await udp.ReceiveAsync(ct);

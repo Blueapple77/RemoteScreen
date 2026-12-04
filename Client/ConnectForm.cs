@@ -308,11 +308,8 @@ public sealed class ConnectForm : GlassForm
         MessageBoxIcon icon;
         if (known == null)
         {
-            bool matchesDiscovery = _discovered.TryGetValue(host, out var d) &&
-                                    string.Equals(d.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase);
             text = $"Připojujete se k {name} ({host}) poprvé.\n\nOtisk certifikátu:\n{fingerprint}\n\n" +
                    "Můžete ho porovnat s otiskem na druhém počítači (menu RemoteScreen → Kopírovat otisk certifikátu).\n" +
-                   (matchesDiscovery ? "(Shoduje se s otiskem z vyhledávání v síti.)\n" : "") +
                    "\nDůvěřovat tomuto počítači?";
             icon = MessageBoxIcon.Question;
         }

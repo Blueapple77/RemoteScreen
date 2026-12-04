@@ -442,12 +442,12 @@ internal static class MenuBarApp
             while (true)
             {
                 string? p1 = await Dialogs.AskPasswordAsync(firstRun
-                    ? "Zvolte heslo pro připojení z Windows (alespoň 6 znaků):"
-                    : "Nové heslo pro RemoteScreen (alespoň 6 znaků):");
+                    ? "Zvolte heslo pro připojení z Windows (alespoň 12 znaků):"
+                    : "Nové heslo pro RemoteScreen (alespoň 12 znaků):");
                 if (p1 == null) return;
-                if (p1.Length < 6)
+                if (p1.Length < 12)
                 {
-                    await Dialogs.InfoAsync("RemoteScreen", "Heslo je příliš krátké – musí mít alespoň 6 znaků.");
+                    await Dialogs.InfoAsync("RemoteScreen", "Heslo je příliš krátké – musí mít alespoň 12 znaků.");
                     continue;
                 }
                 string? p2 = await Dialogs.AskPasswordAsync("Zadejte heslo ještě jednou pro kontrolu:");

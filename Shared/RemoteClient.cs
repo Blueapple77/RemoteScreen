@@ -65,7 +65,9 @@ public sealed class RemoteClient : IDisposable
             },
         }, ct);
 
-        Fingerprint = AuthCrypto.Fingerprint(rawCert!);
+        if (rawCert == null)
+            throw new AuthenticationException("Server nedodal certifikát.");
+        Fingerprint = AuthCrypto.Fingerprint(rawCert);
         RemoteAddress = (_tcp.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.MapToIPv4().ToString() ?? host;
         string? known = knownFingerprint(host);
         if (!string.Equals(known, Fingerprint, StringComparison.OrdinalIgnoreCase))
@@ -78,10 +80,26 @@ public sealed class RemoteClient : IDisposable
         _conn = new FramedConnection(_ssl);
 
         var msg = await _conn.ReceiveAsync(ct) ?? throw new IOException("Server ukončil spojení.");
+        if (msg.Type == MsgType.AuthResult)
+        {
+            // server odmítl ještě před výzvou (např. dočasná blokace po špatných heslech) – ukázat proč
+            var rejected = msg.Json<AuthResult>();
+            throw new AuthenticationException(rejected.Message);
+        }
         if (msg.Type != MsgType.AuthChallenge) throw new InvalidDataException("Neočekávaná odpověď serveru.");
         var ch = msg.Json<AuthChallenge>();
         if (ch.Version != ProtocolInfo.Version)
             throw new InvalidDataException($"Nekompatibilní verze serveru ({ch.Version}, klient {ProtocolInfo.Version}).");
+
+        // Počet iterací určuje server. Málo iterací = podvržený server chce důkaz z hesla, který by
+        // pak lámal offline; extrémně mnoho = zahlcení klienta. V obou případech nic z hesla neposíláme.
+        if (ch.Iterations < AuthCrypto.DefaultIterations)
+            throw new AuthenticationException(
+                $"Server požaduje podezřele slabé zabezpečení hesla ({ch.Iterations:N0} iterací, potřeba alespoň " +
+                $"{AuthCrypto.DefaultIterations:N0}). Spojení bylo ukončeno – může jít o podvržený počítač.");
+        if (ch.Iterations > AuthCrypto.MaxIterations)
+            throw new AuthenticationException(
+                $"Server požaduje nesmyslně vysoký počet iterací ({ch.Iterations:N0}). Spojení bylo ukončeno.");
 
         var proof = await Task.Run(() =>
         {
@@ -143,6 +161,7 @@ public sealed class RemoteClient : IDisposable
     {
         if (Interlocked.Exchange(ref _disconnected, 1) == 1) return;
         try { _cts.Cancel(); } catch { }
+        try { _ssl?.Dispose(); } catch { }
         try { _tcp?.Dispose(); } catch { }
         Disconnected?.Invoke(reason);
     }

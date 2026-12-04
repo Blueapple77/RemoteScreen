@@ -420,8 +420,6 @@ internal sealed class ConnectWindow : IWindowHandler
 
     private bool AskTrust(Entry entry, string fingerprint, string? known)
     {
-        bool matchesDiscovery = _discovered.TryGetValue(entry.Address, out var d) &&
-                                string.Equals(d.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase);
         string shortFp = fingerprint.Length > 47 ? fingerprint[..47] + "…" : fingerprint;
         if (known != null)
         {
@@ -436,8 +434,7 @@ internal sealed class ConnectWindow : IWindowHandler
         return UI.Alert($"Připojit k {entry.Name}?",
             "Připojujete se k tomuto počítači poprvé. Zkontrolujte, že otisk certifikátu odpovídá tomu " +
             "v menu RemoteScreen na druhém počítači.\n\n" +
-            $"Otisk:\n{shortFp}\n\n" +
-            (matchesDiscovery ? "(Shoduje se s otiskem z vyhledávání v síti.)" : ""),
+            $"Otisk:\n{shortFp}\n\n",
             new[] { "Důvěřovat a připojit", "Zrušit" }) == 0;
     }
 

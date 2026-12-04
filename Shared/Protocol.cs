@@ -294,6 +294,8 @@ public static class Bin
 public static class AuthCrypto
 {
     public const int DefaultIterations = 200_000;
+    /// <summary>Horní mez, kterou klient od serveru přijme (ochrana proti zahlcení klienta).</summary>
+    public const int MaxIterations = 5_000_000;
 
     public static byte[] DeriveKey(string password, byte[] salt, int iterations) =>
         Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256, 32);

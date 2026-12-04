@@ -73,11 +73,11 @@ namespace RemoteScreen.Server
             bool interactive = !Console.IsInputRedirected;
             if ((setup || setPassword || console) && interactive && (!cfg.HasPassword || setPassword))
             {
-                Console.WriteLine("Nastavte heslo, kterým se bude klient přihlašovat (min. 6 znaků).");
+                Console.WriteLine("Nastavte heslo, kterým se bude klient přihlašovat (min. 12 znaků).");
                 while (true)
                 {
                     string p1 = ReadPassword("Heslo: ");
-                    if (p1.Length < 6) { Log.Warn("Heslo je příliš krátké."); continue; }
+                    if (p1.Length < 12) { Log.Warn("Heslo je příliš krátké."); continue; }
                     string p2 = ReadPassword("Heslo znovu: ");
                     if (p1 != p2) { Log.Warn("Hesla se neshodují."); continue; }
                     cfg.SetPassword(p1);
