@@ -85,6 +85,8 @@ internal static class WinCapture
     /// <summary>JPEG z obdélníku surového snímku (lze volat paralelně).</summary>
     public static unsafe byte[]? EncodeRegion(RawFrame f, int x, int y, int w, int h, int quality)
     {
+        // Obdélník musí být celou včetně uvnitř snímku – jiný by nechal GDI+ číst mimo buffer.
+        if (x < 0 || y < 0 || w <= 0 || h <= 0 || x > f.Width - w || y > f.Height - h) return null;
         try
         {
             fixed (byte* p = f.Pixels)

@@ -67,12 +67,18 @@ public interface IHostPlatform
 /// <summary>Surový snímek obrazovky: BGRX, 4 bajty na pixel, řádky shora dolů.</summary>
 public sealed class RawFrame
 {
+    /// <summary>Rezerva za koncem pixelových dat. Nativní kód (CoreGraphics, GDI+) při kopírování
+    /// může sahat i pár bajtů za logický konec bufferu (vektorizace, zarovnání na stránku paměti);
+    /// bez rezervy to na konci allocatorního bloku končí SIGBUS/padem, s rezervou dopadne do
+    /// přiřazené paměti. 64 KB s předstihem pokryje jakékoli rozumné zarovnání kopírovacích routin.</summary>
+    public const int Slack = 64 * 1024;
+
     public RawFrame(int width, int height)
     {
         Width = width;
         Height = height;
         Stride = width * 4;
-        Pixels = new byte[Stride * height];
+        Pixels = new byte[Stride * height + Slack];
     }
 
     public int Width { get; }

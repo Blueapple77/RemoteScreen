@@ -90,6 +90,9 @@ internal static class ScreenCapture
     /// <summary>JPEG z obdélníku surového snímku.</summary>
     public static unsafe byte[]? EncodeRegion(RawFrame f, int x, int y, int w, int h, int quality)
     {
+        // Obdélník musí být celou včetně uvnitř snímku – jiný by nechal CoreGraphics
+        // číst mimo buffer surového snímku (pad SIGBUS při CGBitmapContextCreateImage).
+        if (x < 0 || y < 0 || w <= 0 || h <= 0 || x > f.Width - w || y > f.Height - h) return null;
         fixed (byte* p = f.Pixels)
         {
             IntPtr cs = Native.CGColorSpaceCreateDeviceRGB();
