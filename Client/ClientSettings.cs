@@ -29,6 +29,8 @@ public sealed class ClientSettings
     public int FpsIndex { get; set; } = 2;
     public bool SwapCtrlCmd { get; set; } = true;
     public bool CaptureKeyboard { get; set; } = true;
+    /// <summary>Když okno není aktivní, druhý počítač přestane snímat obrazovku.</summary>
+    public bool PauseInactive { get; set; } = true;
     /// <summary>Ovládání tohoto PC bylo naposledy zapnuté (obnoví se při spuštění aplikace).</summary>
     public bool SharingEnabled { get; set; }
 

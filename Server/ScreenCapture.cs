@@ -9,7 +9,20 @@ internal static class ScreenCapture
 {
     private static readonly IntPtr JpegUti = Native.CFStringCreateWithCString(IntPtr.Zero, "public.jpeg", Native.kCFStringEncodingUTF8);
     private static readonly object Gate = new();
-    private static bool _nativeFailed;
+    private const long NativeRetryMs = 10_000;
+    private static long _nativeFailedAt = -1; // Environment.TickCount64 posledního selhání, -1 = v pořádku
+    private static bool _fallbackLogged;
+
+    /// <summary>Systémové snímání před chvílí selhalo. Po 10 s se zkusí znovu – výpadek bývá jen dočasný
+    /// (displej se po uspání teprve probouzí) a nouzový režim zapisuje každý snímek na disk.</summary>
+    public static bool NativeFailed
+    {
+        get
+        {
+            long at = Interlocked.Read(ref _nativeFailedAt);
+            return at >= 0 && Environment.TickCount64 - at < NativeRetryMs;
+        }
+    }
 
     public static DisplayInfo[] GetDisplays()
     {
@@ -36,12 +49,19 @@ internal static class ScreenCapture
     /// <summary>Nasnímá displej a vrátí JPEG. Při selhání nativního API přejde na nástroj screencapture.</summary>
     public static byte[]? CaptureJpeg(DisplayInfo display, int maxWidth, int quality)
     {
-        if (!_nativeFailed)
+        if (!NativeFailed)
         {
             var data = CaptureNative(display.Id, maxWidth, quality);
-            if (data != null) return data;
-            _nativeFailed = true;
-            Log.Warn("CGDisplayCreateImage nevrátil obraz (chybí oprávnění Nahrávání obrazovky, nebo ho tahle verze macOS nepodporuje). Přecházím na 'screencapture' – bude to pomalejší.");
+            if (data != null)
+            {
+                Interlocked.Exchange(ref _nativeFailedAt, -1);
+                if (_fallbackLogged) Log.Info("Systémové snímání obrazovky zase funguje, 'screencapture' se už nepoužívá.");
+                _fallbackLogged = false;
+                return data;
+            }
+            Interlocked.Exchange(ref _nativeFailedAt, Environment.TickCount64);
+            if (!_fallbackLogged) Log.Warn("CGDisplayCreateImage nevrátil obraz (chybí oprávnění Nahrávání obrazovky, nebo ho tahle verze macOS nepodporuje). Přecházím na 'screencapture' – bude to pomalejší.");
+            _fallbackLogged = true;
         }
         return CaptureViaCli(display.Index);
     }
@@ -51,7 +71,7 @@ internal static class ScreenCapture
     /// <summary>Nasnímá displej do surových pixelů BGRX (zmenšené na nejvýš maxWidth). false = nejde.</summary>
     public static unsafe bool CaptureRaw(DisplayInfo display, int maxWidth, ref RawFrame? frame)
     {
-        if (_nativeFailed) return false;
+        if (NativeFailed) return false;
         IntPtr image = Native.CGDisplayCreateImage(display.Id);
         if (image == IntPtr.Zero) return false;
         try

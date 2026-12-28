@@ -196,6 +196,8 @@ internal sealed class ClientSession
     private async Task HandleAsync(Message m)
     {
         var ct = _cts.Token;
+        if (m.Type is MsgType.MouseMove or MsgType.MouseButton or MsgType.MouseScroll or MsgType.Key or MsgType.Text)
+            _streamer?.Poke();
         switch (m.Type)
         {
             // ---------- obraz ----------

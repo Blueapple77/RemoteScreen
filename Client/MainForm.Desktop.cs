@@ -24,6 +24,7 @@ public sealed partial class MainForm
     private readonly FlatButton _btnUploadDesktop = new() { Text = "Nahrát soubory…", Glyph = Glyph.Upload, Kind = ButtonKind.Secondary, AutoFit = false };
     private readonly ToggleSwitch _chkSwap = new() { Text = "Ctrl ↔ Cmd" };
     private readonly ToggleSwitch _chkKeyboard = new() { Text = "Zachytávat klávesnici" };
+    private readonly ToggleSwitch _chkPause = new() { Text = "Pozastavit v neaktivním okně" };
 
     private bool _streaming;
     private string tipFps = "";
@@ -67,7 +68,7 @@ public sealed partial class MainForm
             _btnStream,
             Caption("Monitor"), _cbDisplay,
             Caption("Kvalita obrazu"), _cbQuality,
-            Caption("Snímková frekvence (fps)"), _cbFps,
+            Caption("Snímková frekvence (fps)"), _cbFps, _chkPause,
             Caption("Klávesnice"), _chkKeyboard, _chkSwap,
             Caption("Vzhled – barva zvýraznění"), AccentRow(),
             hint,
@@ -87,8 +88,11 @@ public sealed partial class MainForm
             _view.DropHint = "Pusťte nad oknem Průzkumníka → uloží se do jeho složky  ·  nad aplikací → otevře se v ní  ·  jinde → na Plochu";
         }
         _chkKeyboard.Checked = _settings.CaptureKeyboard;
+        _chkPause.Checked = _settings.PauseInactive;
 
         var tip = new ToolTip();
+        tip.SetToolTip(_chkPause, "Když pracujete v jiném okně, druhý počítač přestane snímat obrazovku a zůstane poslední obraz.\n" +
+                                  "Vypněte, pokud chcete obraz sledovat třeba na druhém monitoru.");
         tip.SetToolTip(_chkSwap, "Levý Ctrl pošle Cmd a klávesa Win pošle Control – Ctrl+C / Ctrl+V pak funguje jako na Windows.");
         tip.SetToolTip(_chkKeyboard, "Po kliknutí do obrazu se na Mac posílají všechny klávesy včetně Win a Alt+Tab.\n" +
                                       "Pravý Ctrl je hostitelská klávesa: +F celá obrazovka, +K uvolnit klávesnici, +Del Vynutit ukončení.");
@@ -110,19 +114,23 @@ public sealed partial class MainForm
         _cbFps.SelectedIndexChanged += (_, _) => { _settings.FpsIndex = _cbFps.SelectedIndex; if (_streaming) StartStream(); _view.Focus(); };
         _chkSwap.CheckedChanged += (_, _) => { ReleaseKeys(); _settings.SwapCtrlCmd = _chkSwap.Checked; };
         _chkKeyboard.CheckedChanged += (_, _) => { ReleaseKeys(); _settings.CaptureKeyboard = _chkKeyboard.Checked; UpdateKeyboardLabel(); };
+        _chkPause.CheckedChanged += (_, _) => _settings.PauseInactive = _chkPause.Checked;
+        _pauseTimer.Tick += (_, _) => PauseIfInactive();
         _btnStream.Click += (_, _) => { if (_streaming) StopStream(); else StartStream(); _view.Focus(); };
         _btnUploadDesktop.Click += (_, _) => UploadViaDialogToMac();
 
         _view.ControlledByTarget = () => global::RemoteScreen.Host.ServerHost.IsControlledFrom(_client.RemoteAddress);
-        _view.MouseMoved += (x, y) => _client.Post(MsgType.MouseMove, Bin.MouseMove(x, y));
+        // pozastavený obraz neukazuje, co se na druhém počítači děje → neovládat ho naslepo
+        _view.MouseMoved += (x, y) => { if (!_paused) _client.Post(MsgType.MouseMove, Bin.MouseMove(x, y)); };
         _view.MouseButtonChanged += (b, down, clicks, x, y) => _client.Post(MsgType.MouseButton, Bin.MouseButton(b, down, clicks, x, y));
-        _view.Scrolled += (dy, dx) => _client.Post(MsgType.MouseScroll, Bin.Scroll(dy, dx));
+        _view.Scrolled += (dy, dx) => { if (!_paused) _client.Post(MsgType.MouseScroll, Bin.Scroll(dy, dx)); };
+        _view.FilesDragEntered += () => { ResumeStream(); _pauseTimer.Start(); }; // při házení souborů je potřeba vidět cíl
         _view.FilesDropped += (files, x, y) => _ = UploadDroppedAsync(files, x, y);
         _view.DragLeftView += () => _ = DragOutAsync();
         _view.GotFocus += (_, _) => UpdateKeyboardLabel();
         _view.LostFocus += (_, _) => { ReleaseKeys(); UpdateKeyboardLabel(); };
-        Deactivate += (_, _) => { ReleaseKeys(); UpdateKeyboardLabel(); };
-        Activated += (_, _) => UpdateKeyboardLabel();
+        Deactivate += (_, _) => { ReleaseKeys(); UpdateKeyboardLabel(); _pauseTimer.Start(); };
+        Activated += (_, _) => { _pauseTimer.Stop(); ResumeStream(); UpdateKeyboardLabel(); };
 
         try
         {
@@ -159,6 +167,7 @@ public sealed partial class MainForm
         // Delta = posílat jen změněné části obrazu; šířka podle okna – víc pixelů, než je vidět, nemá smysl přenášet
         _client.PostJson(MsgType.StreamStart, new StreamStart(displayIndex, fps, q.Quality, _sentMaxWidth, Delta: true));
         _streaming = true;
+        _paused = false;
         _btnStream.Text = "Zastavit";
         _btnStream.Glyph = Glyph.Stop;
         _btnStream.Kind = ButtonKind.Secondary;
@@ -189,16 +198,47 @@ public sealed partial class MainForm
     private void OnViewResizedForStream()
     {
         _resizeStream.Stop();
-        if (!_streaming) return;
+        if (!_streaming || _paused) return; // po návratu do okna si StartStream velikost zjistí znovu
         var q = Qualities[Math.Max(0, _cbQuality.SelectedIndex)];
         int want = EffectiveMaxWidth(q.MaxWidth);
         if (_sentMaxWidth == 0 || Math.Abs(want - _sentMaxWidth) > _sentMaxWidth * 0.05) StartStream();
+    }
+
+    // ---------------- pozastavení, když okno není aktivní ----------------
+
+    private bool _paused; // jen UI vlákno; _streaming zůstává true a poslední obraz je dál vidět
+    private readonly System.Windows.Forms.Timer _pauseTimer = new() { Interval = 1000 };
+
+    /// <summary>Sekundu po opuštění okna (a pak každou sekundu, dokud něco brání): zastavit snímání na druhém počítači.</summary>
+    private void PauseIfInactive()
+    {
+        bool active = ActiveForm == this || ActiveForm?.Owner == this; // i vlastní dialogy
+        if (active || _paused || !_streaming || _disconnected || !_settings.PauseInactive)
+        {
+            _pauseTimer.Stop();
+            return;
+        }
+        if (_view.IsDragOver || _dragOutBusy) return; // přetahují se soubory – zkusit za chvíli znovu
+        _pauseTimer.Stop();
+        _paused = true;
+        _client.Post(MsgType.StreamStop);
+        RefreshStatus();
+    }
+
+    private void ResumeStream()
+    {
+        if (!_paused) return;
+        _paused = false;
+        if (_disconnected || !_streaming) return;
+        StartStream();
+        RefreshStatus();
     }
 
     private void StopStream()
     {
         _client.Post(MsgType.StreamStop);
         _streaming = false;
+        _paused = false;
         _btnStream.Text = "Spustit obraz";
         _btnStream.Glyph = Glyph.Play;
         _btnStream.Kind = ButtonKind.Primary;

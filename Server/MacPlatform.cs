@@ -23,6 +23,7 @@ internal sealed class MacPlatform : IHostPlatform
 
     public DisplayInfo[] GetDisplays() => ScreenCapture.GetDisplays();
     public byte[]? CaptureJpeg(DisplayInfo display, int maxWidth, int quality) => ScreenCapture.CaptureJpeg(display, maxWidth, quality);
+    public bool SlowCapture => ScreenCapture.NativeFailed;
     public bool CaptureRaw(DisplayInfo display, int maxWidth, ref RawFrame? frame) => ScreenCapture.CaptureRaw(display, maxWidth, ref frame);
     public byte[]? EncodeRegion(RawFrame frame, int x, int y, int w, int h, int quality) => ScreenCapture.EncodeRegion(frame, x, y, w, h, quality);
     public CursorShapeData? GetCursorIfChanged(ref int lastHash) => CursorCapture.GetIfChanged(ref lastHash);

@@ -2,7 +2,7 @@
 ; Sestavení: build-installer.bat v kořeni projektu
 
 #define AppName "RemoteScreen"
-#define AppVersion "3.6.4"
+#define AppVersion "3.6.5"
 #define AppExe "RemoteScreen.exe"
 #define SourceDir "..\publish\client-installer"
 

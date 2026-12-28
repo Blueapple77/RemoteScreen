@@ -12,6 +12,16 @@ internal sealed class ScreenStreamer
     private readonly Action<DisplayInfo> _onDisplay;
     private readonly IHostPlatform _platform;
     private const int MaxInFlight = 2;
+
+    // Klid: obraz se nemění a nikdo neovládá → snímat pomaleji (každý snímek zaměstnává systém i replayd)
+    private const int IdleAfterMs = 2000;
+    private const int SmallChangeTiles = 2;   // blikající kurzor nebo hodiny se za činnost nepovažují
+    private static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(200);
+    // nouzový režim zapisuje každý snímek na disk → nejvýš 2 za sekundu
+    private static readonly TimeSpan SlowInterval = TimeSpan.FromMilliseconds(500);
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    private long _lastActivity = Environment.TickCount64;
+    private volatile bool _idle;
     private readonly SemaphoreSlim _ack = new(0);
     private int _inFlight;
     private readonly CancellationTokenSource _cts;
@@ -38,6 +48,15 @@ internal sealed class ScreenStreamer
         _ack.Release();
     }
 
+    /// <summary>Klient hýbe myší nebo píše → hned zpátky na plnou rychlost.</summary>
+    public void Poke()
+    {
+        Interlocked.Exchange(ref _lastActivity, Environment.TickCount64);
+        if (!_idle) return;
+        _idle = false;
+        try { _wake.Release(); } catch (SemaphoreFullException) { }
+    }
+
     private async Task LoopAsync()
     {
         // klient umí záplaty a platforma surové snímání → posílat jen změněné části
@@ -46,6 +65,9 @@ internal sealed class ScreenStreamer
         int fps = Math.Clamp(_opts.Fps, 1, 240);
         var interval = TimeSpan.FromSeconds(1.0 / fps);
         byte[]? last = null;
+        var retryDelta = Stopwatch.StartNew();
+        var slowFor = new Stopwatch();
+        bool slowReported = false;
         var lastSent = Stopwatch.StartNew();
         var displayRefresh = Stopwatch.StartNew();
         DisplayInfo display = PickDisplay();
@@ -76,6 +98,17 @@ internal sealed class ScreenStreamer
 
                 byte[]? jpeg = await Task.Run(() => _platform.CaptureJpeg(display, _opts.MaxWidth, _opts.Quality), ct);
 
+                bool slow = _platform.SlowCapture;
+                if (!slow) slowFor.Reset();
+                else if (!slowFor.IsRunning) slowFor.Start();
+                // krátký výpadek po probuzení displeje nehlásit
+                if (slowFor.Elapsed > TimeSpan.FromSeconds(15) && !slowReported)
+                {
+                    slowReported = true;
+                    await _conn.SendJsonAsync(MsgType.Error, new ErrorInfo(
+                        "Snímání obrazovky běží v nouzovém režimu (2 snímky za sekundu). Zkontrolujte na druhém počítači oprávnění Nahrávání obrazovky."), ct);
+                }
+
                 // statický obraz neposílat znovu (jen jednou za 2 s jako „keepalive“)
                 bool changed = jpeg != null && (last == null || !jpeg.AsSpan().SequenceEqual(last));
                 if (jpeg != null && (changed || lastSent.Elapsed > TimeSpan.FromSeconds(2)))
@@ -95,7 +128,14 @@ internal sealed class ScreenStreamer
                     lastSent.Restart();
                 }
 
-                var remaining = interval - frameTimer.Elapsed;
+                // rychlé snímání mohlo selhat jen dočasně (displej se probouzel, zamčená obrazovka) → zkusit se k němu vrátit
+                if (_opts.Delta && retryDelta.Elapsed > TimeSpan.FromSeconds(11))
+                {
+                    if (await TryDeltaLoopAsync()) return;
+                    retryDelta.Restart();
+                }
+
+                var remaining = (slow && interval < SlowInterval ? SlowInterval : interval) - frameTimer.Elapsed;
                 if (remaining > TimeSpan.Zero) await Task.Delay(remaining, ct);
             }
         }
@@ -155,6 +195,8 @@ internal sealed class ScreenStreamer
                 started = true;
 
                 var plan = delta.Compare(cur, prev, quality);
+                if (plan.DirtyTiles > SmallChangeTiles)
+                    Interlocked.Exchange(ref _lastActivity, Environment.TickCount64);
                 if (!plan.IsEmpty)
                 {
                     // zakódovat obdélníky (víc najednou paralelně)
@@ -196,8 +238,13 @@ internal sealed class ScreenStreamer
                     }
                 }
 
-                var remaining = interval - frameTimer.Elapsed;
-                if (remaining > TimeSpan.Zero) await Task.Delay(remaining, ct);
+                bool idle = interval < IdleInterval
+                    && Environment.TickCount64 - Interlocked.Read(ref _lastActivity) > IdleAfterMs;
+                _idle = idle;
+                var remaining = (idle ? IdleInterval : interval) - frameTimer.Elapsed;
+                if (remaining <= TimeSpan.Zero) continue;
+                if (idle) await _wake.WaitAsync(remaining, ct); // vstup od klienta čekání přeruší
+                else await Task.Delay(remaining, ct);
             }
         }
         catch (OperationCanceledException) { }

@@ -10,7 +10,7 @@
     <RootNamespace>RemoteScreen.Client</RootNamespace>
     <AssemblyName>RemoteScreen</AssemblyName>
     <ApplicationIcon>RemoteScreen.ico</ApplicationIcon>
-    <Version>3.6.4</Version>
+    <Version>3.6.5</Version>
     <Product>RemoteScreen</Product>
     <AssemblyTitle>RemoteScreen – ovládání Macu</AssemblyTitle>
     <RollForward>Major</RollForward>

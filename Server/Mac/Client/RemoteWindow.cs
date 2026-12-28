@@ -393,6 +393,7 @@ internal sealed partial class RemoteWindow : IWindowHandler
         string ping = _pingMs < 0 ? "–" : $"{_pingMs:0} ms";
         string text = _xfer != null ? $"{Title} · {_xfer} · {FormatRate(_lastXferBytes)}"
             : !_streaming ? $"{Title} · obraz zastaven · {ping}"
+            : _paused ? $"{Title} · obraz pozastaven · {ping}"
             : _lastFps == 0 ? $"{Title} · obraz beze změn · {ping}"
             : $"{Title} · {_lastFps} fps · {ping} · {_lastBytes / 1024} kB/s";
         if (_sendKeys && ObjC.SendRetBool0(_window, ObjC.Sel("isKeyWindow"))) text += "  ·  ⌨";
@@ -760,6 +761,40 @@ internal sealed partial class RemoteWindow : IWindowHandler
         // Delta = posílat jen změněné části obrazu; šířka podle okna – víc pixelů, než je vidět, nemá smysl přenášet
         _client.PostJson(MsgType.StreamStart, new StreamStart(_displayIndex, _settings.Fps, _settings.Quality, _sentMaxWidth, Delta: true));
         _streaming = true;
+        _paused = false;
+    }
+
+    // ---------------- pozastavení, když okno není aktivní ----------------
+
+    private bool _paused; // jen hlavní vlákno; _streaming zůstává true a poslední obraz je dál vidět
+    private bool _pauseScheduled;
+    private long _lastDragOver = -10_000;
+
+    /// <summary>Za sekundu zkontrolovat, jestli je okno pořád neaktivní, a pak zastavit snímání na druhém počítači.</summary>
+    private void SchedulePause()
+    {
+        if (_pauseScheduled || _closed) return;
+        _pauseScheduled = true;
+        UI.After(1000, () =>
+        {
+            _pauseScheduled = false;
+            if (_closed || _closing || _paused || !_streaming || !_settings.PauseInactive) return;
+            if (ObjC.SendRetBool0(_window, ObjC.Sel("isKeyWindow"))) return;
+            // přetahují se soubory (dovnitř nebo ven) → zkusit za chvíli znovu
+            if (_leftDown || _dragRoots != null || Environment.TickCount64 - _lastDragOver < 1000) { SchedulePause(); return; }
+            _paused = true;
+            _client.Post(MsgType.StreamStop);
+            UpdatePill();
+        });
+    }
+
+    private void ResumeStream()
+    {
+        if (!_paused) return;
+        _paused = false;
+        if (_closed || _closing || !_streaming) return;
+        StartStream();
+        UpdatePill();
     }
 
     private int _sentMaxWidth, _resizeToken;
@@ -783,7 +818,7 @@ internal sealed partial class RemoteWindow : IWindowHandler
         int token = ++_resizeToken;
         UI.After(700, () =>
         {
-            if (_closed || token != _resizeToken || !_streaming) return;
+            if (_closed || token != _resizeToken || !_streaming || _paused) return;
             int want = EffectiveMaxWidth();
             if (_sentMaxWidth == 0 || Math.Abs(want - _sentMaxWidth) > _sentMaxWidth * 0.05) StartStream();
         });
@@ -852,6 +887,7 @@ internal sealed partial class RemoteWindow : IWindowHandler
     {
         ReleaseKeys();
         UpdatePill();
+        SchedulePause();
     }
 
     public void DidResize()
@@ -862,7 +898,11 @@ internal sealed partial class RemoteWindow : IWindowHandler
         ScheduleStreamResize();
     }
 
-    public void DidBecomeKey() => UpdatePill();
+    public void DidBecomeKey()
+    {
+        ResumeStream();
+        UpdatePill();
+    }
 
     // ---------------- zprávy ze serveru (vlákno čtení) ----------------
 
