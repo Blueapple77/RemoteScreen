@@ -326,6 +326,9 @@ public sealed class RemoteView : Control
     }
 
     private bool _dragOver;
+    /// <summary>Nad obrazem se právě drží soubory přetahované odjinud.</summary>
+    public bool IsDragOver => _dragOver;
+    public event Action? FilesDragEntered;
     private string? _toast;
     private Color _toastColor;
     private int _progress = -1;
@@ -374,6 +377,7 @@ public sealed class RemoteView : Control
             e.Effect = DragDropEffects.Copy;
             _dragOver = true;
             Invalidate();
+            FilesDragEntered?.Invoke();
         }
         else e.Effect = DragDropEffects.None;
     }

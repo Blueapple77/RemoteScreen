@@ -113,6 +113,7 @@ public sealed partial class MainForm : Form
         _settings.Save();
         _statsTimer.Stop();
         _clipTimer.Stop();
+        _pauseTimer.Stop();
         DisposeDesktop();
         DisposeFiles();
         CleanupDragTemp();
@@ -346,6 +347,7 @@ public sealed partial class MainForm : Form
                 {
                     var err = m.Json<ErrorInfo>();
                     LogControl("Chyba serveru: " + err.Message);
+                    _view.ShowToast(err.Message, Theme.Danger);
                     break;
                 }
             }
@@ -416,6 +418,8 @@ public sealed partial class MainForm : Form
         }
         _view.StatusText = _disconnected
             ? $"{_targetName} · odpojeno"
+            : _paused
+                ? $"{_targetName} · obraz pozastaven · {ping}"
             : _streaming
                 ? _lastFps == 0
                     ? $"{_targetName} · obraz beze změn · {ping}{kb}"

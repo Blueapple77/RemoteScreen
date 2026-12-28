@@ -20,6 +20,8 @@ internal sealed class MacClientSettings
     public int MaxWidth { get; set; } = 2560;
     /// <summary>Při ovládání Windows: Cmd funguje jako Ctrl (Cmd+C = kopírovat).</summary>
     public bool SwapCmdCtrl { get; set; } = true;
+    /// <summary>Když okno není aktivní, druhý počítač přestane snímat obrazovku.</summary>
+    public bool PauseInactive { get; set; } = true;
     public string? LastHost { get; set; }
     /// <summary>Boční menu v okně plochy: vysunuté a svislá poloha šipky (0 = nahoře, 1 = dole).</summary>
     public bool DockOpen { get; set; } = true;

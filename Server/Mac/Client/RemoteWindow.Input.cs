@@ -137,6 +137,7 @@ internal sealed partial class RemoteWindow
 
     private void MouseMove(IntPtr ev, bool dragging)
     {
+        if (_paused) return; // pozastavený obraz neukazuje, co se děje → neovládat naslepo
         var p = LocalPoint(ev);
         if (!dragging)
         {
@@ -177,7 +178,7 @@ internal sealed partial class RemoteWindow
             // Windows: celé „zuby“ (120), jinak některé aplikace drobné kroky ignorují
             if (Math.Abs(sy) < 1 && Math.Abs(sx) < 1) return;
         }
-        if (sy != 0 || sx != 0) _client.Post(MsgType.MouseScroll, Bin.Scroll(sy, sx));
+        if ((sy != 0 || sx != 0) && !_paused) _client.Post(MsgType.MouseScroll, Bin.Scroll(sy, sx));
     }
 
     // ---------------- klávesnice ----------------
@@ -285,6 +286,10 @@ internal sealed partial class RemoteWindow
         {
             if (ObjC.Get(info, "draggingSource") == self) return; // vlastní tažení ven
             op = 1; // kopírovat
+            // při házení souborů je potřeba vidět cíl, i když okno není aktivní
+            w._lastDragOver = Environment.TickCount64;
+            w.ResumeStream();
+            w.SchedulePause();
         });
         return op;
     }

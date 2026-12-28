@@ -202,7 +202,7 @@ internal sealed partial class RemoteWindow
     private void BuildSettingsPage(IntPtr page)
     {
         const double cw = 360 - 36;
-        var (_, doc) = ScrollPage(page, PanelKind.Settings, 470);
+        var (_, doc) = ScrollPage(page, PanelKind.Settings, 500);
         var st = new Stack(doc, 18, cw - 4, 4);
 
         _btnStream = PanelButton(_streaming ? "Zastavit obraz" : "Spustit obraz", () =>
@@ -247,6 +247,10 @@ internal sealed partial class RemoteWindow
         });
         _controls.Add(fps);
         st.RowH(28, fps);
+        IntPtr pause = UI.Checkbox("Pozastavit obraz v neaktivním okně", _settings.PauseInactive, () => { });
+        UI.OnClick(pause, () => { _settings.PauseInactive = UI.IsChecked(pause); _settings.Save(); });
+        _controls.Add(pause);
+        st.RowH(22, pause);
 
         st.Section("Klávesnice");
         _keysCheck = UI.Checkbox("Posílat klávesy na druhý počítač", _sendKeys, () =>
@@ -340,6 +344,7 @@ internal sealed partial class RemoteWindow
     {
         _client.Post(MsgType.StreamStop);
         _streaming = false;
+        _paused = false;
         UI.SetText(_placeholder, "Obraz je zastavený – spustíte ho v panelu Obraz.");
         ObjC.SetBool(_placeholder, "setHidden:", false);
         UpdatePill();

@@ -31,6 +31,10 @@ public interface IHostPlatform
     DisplayInfo[] GetDisplays();
     byte[]? CaptureJpeg(DisplayInfo display, int maxWidth, int quality);
 
+    /// <summary>true = rychlé snímání teď nejde a CaptureJpeg běží v nouzovém režimu, který každý snímek
+    /// zapisuje na disk (Mac: nástroj screencapture). Snímá se pak jen 2× za sekundu.</summary>
+    bool SlowCapture => false;
+
     /// <summary>Nasnímá displej do surových pixelů BGRX (32 bitů, řádky shora dolů), zmenšené na nejvýš maxWidth.
     /// Vyrovnávací paměť <paramref name="frame"/> se použije znovu, pokud sedí rozměry. false = nejde (pak se použije CaptureJpeg).</summary>
     bool CaptureRaw(DisplayInfo display, int maxWidth, ref RawFrame? frame) => false;

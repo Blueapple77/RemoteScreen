@@ -49,7 +49,7 @@ build-client.bat        :: → publish\client\RemoteScreen.exe
 build-server-mac.bat    :: → publish\RemoteScreen-Mac\  (RemoteScreen.app + install-mac.sh)
 ```
 
-**Instalátor pro Windows:** `build-installer.bat` vytvoří `publish\RemoteScreen-Setup-3.6.4.exe`. Ten RemoteScreen nainstaluje, přidá ho do nabídky Start (a volitelně na plochu) a odinstalovat ho jde v *Nastavení → Aplikace*. Obsahuje i .NET, takže poběží na jakémkoli Windows 10/11. Při prvním sestavení skript nabídne instalaci nástroje [Inno Setup](https://jrsoftware.org/isinfo.php) (zdarma). Instalátor není podepsaný certifikátem, takže Windows při spuštění může ukázat „Systém Windows ochránil váš počítač“. Pak klikněte na **Další informace → Přesto spustit**.
+**Instalátor pro Windows:** `build-installer.bat` vytvoří `publish\RemoteScreen-Setup-3.6.5.exe`. Ten RemoteScreen nainstaluje, přidá ho do nabídky Start (a volitelně na plochu) a odinstalovat ho jde v *Nastavení → Aplikace*. Obsahuje i .NET, takže poběží na jakémkoli Windows 10/11. Při prvním sestavení skript nabídne instalaci nástroje [Inno Setup](https://jrsoftware.org/isinfo.php) (zdarma). Instalátor není podepsaný certifikátem, takže Windows při spuštění může ukázat „Systém Windows ochránil váš počítač“. Pak klikněte na **Další informace → Přesto spustit**.
 
 Pro Mac s procesorem Intel změňte v `build-server-mac.bat` řádek `set RID=osx-arm64` na `osx-x64`.
 
@@ -83,6 +83,7 @@ Automatické spouštění po přihlášení je ve výchozím stavu **vypnuté**.
 
 ### Plocha
 - Klávesy se na Mac posílají po kliknutí do obrazu, včetně Win (= Cmd) a Alt+Tab.
+- **Pozastavit v neaktivním okně** (zapnuto, v panelu Obraz): sekundu po přepnutí do jiného okna druhý počítač přestane snímat obrazovku a zůstane poslední obraz. Po návratu do okna se hned obnoví. Vypněte, pokud chcete obraz sledovat třeba na druhém monitoru.
 - **Ctrl ↔ Cmd** (zapnuto, v panelu Obraz): Ctrl+C a Ctrl+V fungují jako na Windows.
 - **Pravý Ctrl** je hostitelská klávesa a na Mac se neposílá:
   - pravý Ctrl + **F**: celá obrazovka,
